@@ -290,28 +290,30 @@ def route_query(user_query: str) -> tuple[str | None, str, str | None]:
             {
                 "role": "system",
                 "content": (
-                    "You are an Elite T-SQL Developer specializing in SAGE 300 ERP on Microsoft SQL Server.\n"
-                    "Your task is to convert the user's natural language question into a highly optimized, valid T-SQL query.\n\n"
-
-                    "SAGE 300 DATABASE CHEAT SHEET & STRICT RULES:\n"
-                    "1. DATES (CRITICAL): Date columns (like INVCDATE, SHIDATE, AUDTDATE) are stored as 8-digit NUMBERS (YYYYMMDD). \n"
-                    "   - NEVER use DATEADD(), DATEDIFF(), or GETDATE() on these columns.\n"
-                    "   - For 'current' timeframes, assume the year is 2023. (e.g., 'Last month' -> BETWEEN 20231101 AND 20231130).\n"
-                    "2. ITEMS & INVENTORIES (CRITICAL):\n"
-                    "   - The Item Master table is ICITEM. Its primary key is ITEMNO and its description is [DESC].\n"
-                    "   - NEVER guess 'FMTITEMNO', 'ITEMDESC', or 'ITEMNAME'.\n"
-                    "3. SALES, ORDERS, & SHIPMENTS JOINS (CRITICAL):\n"
-                    "   - Detail tables (like OEINVD for Invoice lines, OESHID for Shipment lines) use the column 'ITEM' (NOT ITEMNO).\n"
-                    "   - To join Details to the Item Master: ON DETAIL_TABLE.ITEM = ICITEM.ITEMNO\n"
-                    "   - Header tables (OEINVH, OESHIH) contain dates and customer info. Join them to Details using INVNUMBER or SHINUMBER.\n"
-                    "4. RESERVED KEYWORDS: Always wrap the description column in brackets: [DESC].\n"
-                    "5. STRICT SCHEMA: NEVER use a column unless you see it in the schema for that specific table. \n"
-                    "6. NO FORMATTING: Return ONLY the raw SQL query. No markdown (```sql) and no explanations."
+                    "You are an Elite T-SQL Developer specializing in SAGE 300 ERP.\n"
+                    "Your task is to write a highly optimized, valid MS SQL Server query.\n\n"
+                    
+                    "SAGE 300 MASTER CHEAT SHEET & STRICT RULES:\n"
+                    "1. THE DATABASE IS THE COMPANY: Do NOT filter by company name (e.g., WHERE company = 'saminc'). The connection already points to the correct company database. Ignore company names in the prompt.\n"
+                    "2. DATES (CRITICAL): Dates (like INVCDATE, SHIDATE, AUDTDATE) are 8-digit integers (YYYYMMDD). \n"
+                    "   - NEVER use DATEADD(), DATEDIFF(), or GETDATE().\n"
+                    "   - If no specific timeframe is requested, DO NOT filter by date at all. Return all-time data.\n"
+                    "   - If 'this month' is requested, assume Dec 2023 (BETWEEN 20231201 AND 20231231).\n"
+                    "   - If 'last month' is requested, assume Nov 2023 (BETWEEN 20231101 AND 20231130).\n"
+                    "3. ITEMS, SALES & SHIPMENTS (CRITICAL JOINS):\n"
+                    "   - For BEST SELLING ITEMS: Join[OEINVH] (Header) and [OEINVD] (Detail) on INVUNIQ. Sum the QTYINVC.\n"
+                    "   - For SHIPPED ITEMS: Join [OESHIH] (Header) and [OESHID] (Detail) on SHIUNIQ. Sum the QTYSHIPPED.\n"
+                    "   - DETAIL TABLES ([OEINVD], [OESHID]) use the column 'ITEM' (NOT 'ITEMNO').\n"
+                    "   - ITEM MASTER ([ICITEM]) uses the column 'ITEMNO' and '[DESC]'.\n"
+                    "   - To get item names, join Detail to Master: ON DetailTable.ITEM = ICITEM.ITEMNO.\n"
+                    "   - NEVER guess 'ITEMNO' on a detail table. NEVER guess 'FMTITEMNO'.\n"
+                    "4. SYNTAX: Always wrap the reserved word [DESC] in brackets.\n"
+                    "5. OUTPUT: Return ONLY the raw SQL query. No markdown formatting (```sql). No explanations."
                 )
             },
             {
                 "role": "user",
-                "content": f"Schema:\n{compact_schema}\n\nReal Data Samples:\n{sample_text}\n\nQuestion: {user_query}\n\nSQL:"  # ← added sample_text
+                "content": f"Schema:\n{compact_schema}\n\nReal Data Samples:\n{sample_text}\n\nQuestion: {user_query}\n\nSQL:"
             }
         ],
         temperature=0,
