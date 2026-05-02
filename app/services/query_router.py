@@ -227,10 +227,10 @@ def _col_score(col: str) -> int:
     u = col.upper()
     return sum(1 for kw in _PRIORITY_KEYWORDS if kw in u)
 
-def build_ultra_compact_schema(db_name: str, schema: dict, max_cols: int = 40) -> str:
+def build_ultra_compact_schema(db_name: str, schema: dict, max_cols: int = 150) -> str:
     lines =[]
     for table, cols in schema.items():
-        # Sort columns so DATE, AMT, QTY, ID show up first and don't get cut off
+        # Sort columns so DATE, AMT, QTY, ID show up first
         sorted_cols = sorted(list(cols.keys()), key=_col_score, reverse=True)
         top = sorted_cols[:max_cols]
         
@@ -297,15 +297,13 @@ def route_query(user_query: str) -> tuple[str | None, str, str | None]:
                     "1. SAGE 300 DATE FORMAT (CRITICAL): Date columns are stored as 8-digit NUMBERS in YYYYMMDD format (e.g., 20231231).\n"
                     "   - Construct literal YYYYMMDD integers based on the base year 2023.\n"
                     "   - NEVER use DATEADD(), DATEDIFF(), or GETDATE() on these columns.\n"
-                    "2. NO HALLUCINATIONS (CRITICAL): You MUST ONLY use the tables and columns provided in the Schema string.\n"
-                    "   - NEVER guess generic column names like 'TRANSDATE', 'ITEMDESC', 'ITEMNAME', or 'CREATED_AT'.\n"
-                    "   - In Sage 300, Item descriptions are usually named DESC or DESC1.\n"
-                    "   - Item numbers are usually named ITEMNO or ITEM.\n"
-                    "   - Look for Sage 300 specific date columns like AUDTDATE, DATEBUS, INVCDATE, ORDDATE, SHIDATE.\n"
-                    "3. RESERVED KEYWORD TRAP: If you use a column named DESC, you MUST wrap it in brackets like [DESC] to avoid SQL syntax errors.\n"
-                    "4. SAGE 300 CONTEXT: Recognize standard Sage module prefixes (AP=Accounts Payable, AR=Accounts Receivable, OE=Order Entry, IC=Inventory Control).\n"
-                    "5. SAFE MATH: Always use NULLIF() when dividing to prevent 'divide by zero' errors.\n"
-                    "6. NO FORMATTING: Return ONLY the raw SQL query. Do not wrap it in ```sql...``` markdown. Do not include explanations."
+                    "2. STRICT SCHEMA COMPLIANCE (CRITICAL): You MUST ONLY use columns that explicitly appear in the provided schema for the SPECIFIC table you are querying.\n"
+                    "   - Do NOT blindly assume a table has 'ITEMNO', 'ITEM', or 'DESC' unless you physically see it in the schema for that table.\n"
+                    "   - HEADER VS DETAIL TRAP: Remember that Header tables (like OEINVH, AROBL) do NOT contain item details. You must JOIN with Line-Item Detail tables (like OEINVD, ARCSP) to access 'ITEMNO' or 'QTY'.\n"
+                    "   - To get best-selling items, JOIN the line-item table (for Quantities/Amounts) with the Item Master table (like ICITEM for the DESC/Name).\n"
+                    "3. RESERVED KEYWORD TRAP: If you use a column named DESC, you MUST wrap it in brackets like [DESC].\n"
+                    "4. SAFE MATH: Always use NULLIF() when dividing to prevent 'divide by zero' errors.\n"
+                    "5. NO FORMATTING: Return ONLY the raw SQL query. Do not wrap it in ```sql...``` markdown. Do not include explanations."
                 )
             },
             {
