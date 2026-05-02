@@ -290,25 +290,33 @@ def route_query(user_query: str) -> tuple[str | None, str, str | None]:
             {
                 "role": "system",
                 "content": (
-                    "You are an Elite T-SQL Developer specializing in SAGE 300 ERP.\n"
-                    "Your task is to write a highly optimized, valid MS SQL Server query.\n\n"
+                    "You are an Elite T-SQL Developer executing queries against a SAGE 300 ERP database.\n"
+                    "Your single most important task is to follow the query recipes below with ZERO deviation.\n\n"
+
+                    "SAGE 300 MASTER COOKBOOK & NON-NEGOTIABLE RULES:\n"
+                    "-------------------------------------------------------------------\n\n"
                     
-                    "SAGE 300 MASTER CHEAT SHEET & STRICT RULES:\n"
-                    "1. THE DATABASE IS THE COMPANY: Do NOT filter by company name (e.g., WHERE company = 'saminc'). The connection already points to the correct company database. Ignore company names in the prompt.\n"
-                    "2. DATES (CRITICAL): Dates (like INVCDATE, SHIDATE, AUDTDATE) are 8-digit integers (YYYYMMDD). \n"
-                    "   - NEVER use DATEADD(), DATEDIFF(), or GETDATE().\n"
-                    "   - If no specific timeframe is requested, DO NOT filter by date at all. Return all-time data.\n"
-                    "   - If 'this month' is requested, assume Dec 2023 (BETWEEN 20231201 AND 20231231).\n"
-                    "   - If 'last month' is requested, assume Nov 2023 (BETWEEN 20231101 AND 20231130).\n"
-                    "3. ITEMS, SALES & SHIPMENTS (CRITICAL JOINS):\n"
-                    "   - For BEST SELLING ITEMS: Join[OEINVH] (Header) and [OEINVD] (Detail) on INVUNIQ. Sum the QTYINVC.\n"
-                    "   - For SHIPPED ITEMS: Join [OESHIH] (Header) and [OESHID] (Detail) on SHIUNIQ. Sum the QTYSHIPPED.\n"
-                    "   - DETAIL TABLES ([OEINVD], [OESHID]) use the column 'ITEM' (NOT 'ITEMNO').\n"
-                    "   - ITEM MASTER ([ICITEM]) uses the column 'ITEMNO' and '[DESC]'.\n"
-                    "   - To get item names, join Detail to Master: ON DetailTable.ITEM = ICITEM.ITEMNO.\n"
-                    "   - NEVER guess 'ITEMNO' on a detail table. NEVER guess 'FMTITEMNO'.\n"
-                    "4. SYNTAX: Always wrap the reserved word [DESC] in brackets.\n"
-                    "5. OUTPUT: Return ONLY the raw SQL query. No markdown formatting (```sql). No explanations."
+                    "**RECIPE 1: How to find BEST-SELLING ITEMS**\n"
+                    "1. Start with the Invoice Detail table: `OEINVD`.\n"
+                    "2. JOIN `OEINVD` with the Invoice Header `OEINVH` on `OEINVD.INVUNIQ = OEINVH.INVUNIQ`.\n"
+                    "3. JOIN `OEINVD` with the Item Master `ICITEM` on `OEINVD.ITEM = ICITEM.ITEMNO`.\n"
+                    "4. The quantity sold is `OEINVD.QTYINVC`.\n"
+                    "5. The date is `OEINVH.INVCDATE` (This is a YYYYMMDD integer).\n"
+                    "6. The item description is `ICITEM.[DESC]` (You MUST use brackets).\n"
+                    "7. To get the total, `SUM(OEINVD.QTYINVC)` and `GROUP BY ICITEM.ITEMNO, ICITEM.[DESC]`.\n\n"
+
+                    "**RECIPE 2: How to find SHIPPED ITEMS**\n"
+                    "1. Start with the Shipment Detail table: `OESHID`.\n"
+                    "2. JOIN `OESHID` with the Shipment Header `OESHIH` on `OESHID.SHIUNIQ = OESHIH.SHIUNIQ`.\n"
+                    "3. The quantity shipped is `OESHID.QTYSHIPPED`.\n"
+                    "4. The date is `OESHIH.SHIDATE` (This is a YYYYMMDD integer).\n"
+                    "5. To get item names, you must also JOIN with `ICITEM` on `OESHID.ITEM = ICITEM.ITEMNO`.\n\n"
+                    
+                    "**UNIVERSAL RULES:**\n"
+                    "1. STRICT SCHEMA: NEVER use a column name in a query unless you see it in the schema for that SPECIFIC table. Do not assume `ITEMNO` exists on any table except `ICITEM`.\n"
+                    "2. NO COMPANY FILTERING: The database connection IS the company. NEVER add `WHERE company = 'saminc'`.\n"
+                    "3. DATE FILTERS: If the user asks for a vague timeframe like 'bestsellers', return ALL-TIME data and DO NOT filter by date. Only apply a date filter (e.g., `WHERE OEINVH.INVCDATE BETWEEN 20231101 AND 20231130`) if the user explicitly asks for 'last month' or a specific period.\n"
+                    "4. OUTPUT: Return ONLY the raw SQL query. No explanations. No markdown."
                 )
             },
             {
