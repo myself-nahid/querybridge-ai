@@ -153,6 +153,7 @@ QUERY_WORD_TO_TABLE_HINT: dict[str, list[str]] = {
     "invoices":     ["AR", "OE"],
     "outstanding":  ["AR"],
     "due":          ["AR"],
+    "aging":        ["AR", "AP"],
 
     # Order Entry / Sales
     "sale":         ["OE", "AR"],
@@ -305,6 +306,84 @@ def get_table_sample(db_name: str, table: str) -> str:
         pass
     return ""
 
+
+def _parse_money_amount(text: str) -> str | None:
+    match = re.search(r"\$?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]+)?)", text)
+    if not match:
+        return None
+    normalized = match.group(1).replace(",", "")
+    return normalized
+
+
+def _parse_days(text: str) -> int | None:
+    match = re.search(r"(\d+)\s*days", text)
+    if not match:
+        return None
+    return int(match.group(1))
+
+
+def build_direct_aging_sql(user_query: str, db_name: str, schema: dict) -> str | None:
+    text = user_query.lower()
+    if "owe" not in text and "owed" not in text:
+        return None
+
+    is_vendor = any(word in text for word in ["vendor", "vendors"])
+    is_customer = any(word in text for word in ["customer", "customers", "cust"])
+    if is_vendor and is_customer:
+        return None
+
+    amount = _parse_money_amount(text)
+    days = _parse_days(text)
+
+    if is_vendor and "APVEN" in schema and "APVSM" in schema:
+        where = []
+        having = []
+        if days is not None:
+            where.append(f"APVSM.CNTDTOPAY > {days}")
+        if amount is not None:
+            having.append(f"SUM(APVSM.AMTINVCHC) > {amount}")
+        else:
+            having.append("SUM(APVSM.AMTINVCHC) > 0")
+
+        where_clause = f"WHERE {' AND '.join(where)}" if where else ""
+        having_clause = f"HAVING {' AND '.join(having)}" if having else ""
+
+        return (
+            f"SELECT APVEN.VENDORID, APVEN.VENDNAME, SUM(APVSM.AMTINVCHC) AS BALANCE_OWED "
+            f"FROM [{db_name}].[dbo].[APVEN] APVEN "
+            f"JOIN [{db_name}].[dbo].[APVSM] APVSM ON APVEN.VENDORID = APVSM.VENDORID "
+            f"{where_clause} "
+            f"GROUP BY APVEN.VENDORID, APVEN.VENDNAME "
+            f"{having_clause} "
+            f"ORDER BY SUM(APVSM.AMTINVCHC) DESC"
+        )
+
+    if is_customer and "ARCUS" in schema and "ARAGED" in schema:
+        where = []
+        having = []
+        if days is not None:
+            where.append(f"ARAGED.DATEDUE < DATEADD(day, -{days}, GETDATE())")
+        if amount is not None:
+            having.append(f"SUM(ARAGED.AMTINVCHC) > {amount}")
+        else:
+            having.append("SUM(ARAGED.AMTINVCHC) > 0")
+
+        where_clause = f"WHERE {' AND '.join(where)}" if where else ""
+        having_clause = f"HAVING {' AND '.join(having)}" if having else ""
+
+        return (
+            f"SELECT ARCUS.IDCUST, ARCUS.NAMECUST, SUM(ARAGED.AMTINVCHC) AS BALANCE_OWED "
+            f"FROM [{db_name}].[dbo].[ARCUS] ARCUS "
+            f"JOIN [{db_name}].[dbo].[ARAGED] ARAGED ON ARCUS.IDCUST = ARAGED.IDCUST "
+            f"{where_clause} "
+            f"GROUP BY ARCUS.IDCUST, ARCUS.NAMECUST "
+            f"{having_clause} "
+            f"ORDER BY SUM(ARAGED.AMTINVCHC) DESC"
+        )
+
+    return None
+
+
 # -----------------------------
 # MAIN ENTRY POINT — 2 steps only: detect DB → generate SQL
 # No table picker. No second LLM call. One prompt does everything.
@@ -328,6 +407,12 @@ def route_query(user_query: str) -> tuple[str | None, str, str | None]:
     if not is_business_query(user_query):
         print(f"[route_query] Non-business or vague query detected; skipping SQL generation.")
         return None, db_name, None
+
+    # Step 2.5: known aging queries can use deterministic SQL templates
+    direct_sql = build_direct_aging_sql(user_query, db_name, schema)
+    if direct_sql:
+        print("[route_query] Using deterministic aging SQL template.")
+        return direct_sql, db_name, None
 
     # Step 3: Python keyword filter — 1051 → ~10-30 tables, 0 tokens
     filtered = filter_tables_by_keywords(user_query, schema)
@@ -372,13 +457,22 @@ def route_query(user_query: str) -> tuple[str | None, str, str | None]:
                     "4. The quantity shipped is `OESHID.QTYSHIPPED`."
                     "5. The date is `OESHIH.SHIDATE` (This is a YYYYMMDD decimal)."
                     "6. To get item names, you must also JOIN with `ICITEM` on `OESHID.ITEM = ICITEM.ITEMNO`."
-                    "**RECIPE 3: How to find VENDORS OWED MONEY**"
+                                    "**RECIPE 3: How to find VENDORS OWED MONEY**"
                     "1. Start with the vendor master table: `APVEN`."
                     "2. JOIN `APVEN` to vendor aging summary `APVSM` on `APVEN.VENDORID = APVSM.VENDORID`."
                     "3. Use `SUM(APVSM.AMTINVCHC)` for the vendor balance owed in home currency."
                     "4. Apply thresholds with `HAVING SUM(APVSM.AMTINVCHC) > X` when asked for amounts over $X."
                     "5. For aging over 90 days, use `APVSM.CNTDTOPAY > 90`."
-                    "6. NEVER use `IDVEND` or any column name not present in the schema."
+                    "6. NEVER use `APAGED` for vendor aging summary queries. `APAGED` is a transaction-level vendor aging table, not the summary table."
+                    "7. NEVER use `IDVEND` or any column name not present in the schema."
+                    "**RECIPE 4: How to find CUSTOMERS OWED MONEY**"
+                    "1. Start with the customer master table: `ARCUS`."
+                    "2. JOIN `ARCUS` to customer aging details `ARAGED` on `ARCUS.IDCUST = ARAGED.IDCUST`."
+                    "3. Use `SUM(ARAGED.AMTINVCHC)` for the customer balance owed in home currency."
+                    "4. Apply thresholds with `HAVING SUM(ARAGED.AMTINVCHC) > X` when asked for amounts over $X."
+                    "5. For aging longer than 90 days, use `ARAGED.DATEDUE < DATEADD(day, -90, GETDATE())`."
+                    "6. NEVER use `APAGED` for customer aging queries. `APAGED` is a vendor aging table."
+                    "7. NEVER use any column name unless it appears in the provided schema."
                     "**UNIVERSAL RULES:**"
                     "1. STRICT SCHEMA: NEVER use a column name in a query unless you see it in the schema for that SPECIFIC table. Do not assume `ITEMNO` exists on any table except `ICITEM`."
                     "2. NO COMPANY FILTERING: The database connection IS the company. NEVER add `WHERE company = 'saminc'`."

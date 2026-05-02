@@ -23,7 +23,10 @@ def summarize_data_with_ai(query: str, data: list, role: str, db_name: str="", c
 
     # Handle SQL execution errors gracefully
     if isinstance(data, dict) and "error" in data:
-        return f"I encountered an issue while retrieving the data from {db_name}. Error details: {data['error']}"
+        return (
+            f"I couldn't retrieve the requested information from {db_name} due to a technical issue. "
+            "Please try again or contact your system administrator if the problem persists."
+        )
 
     # Limit rows to prevent blowing up the LLM token limit
     data_str = str(data[:50])
