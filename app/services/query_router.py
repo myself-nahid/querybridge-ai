@@ -300,22 +300,22 @@ def route_query(user_query: str) -> tuple[str | None, str, str | None]:
                     "1. Start with the Invoice Detail table: `OEINVD`.\n"
                     "2. JOIN `OEINVD` with the Invoice Header `OEINVH` on `OEINVD.INVUNIQ = OEINVH.INVUNIQ`.\n"
                     "3. JOIN `OEINVD` with the Item Master `ICITEM` on `OEINVD.ITEM = ICITEM.ITEMNO`.\n"
-                    "4. The quantity sold is `OEINVD.QTYINVC`.\n"
-                    "5. The date is `OEINVH.INVCDATE` (This is a YYYYMMDD integer).\n"
+                    "4. The quantity sold is `OEINVD.QTYSHIPPED`.\n"
+                    "5. The date is `OEINVH.INVDATE` (This is a YYYYMMDD decimal).\n"
                     "6. The item description is `ICITEM.[DESC]` (You MUST use brackets).\n"
-                    "7. To get the total, `SUM(OEINVD.QTYINVC)` and `GROUP BY ICITEM.ITEMNO, ICITEM.[DESC]`.\n\n"
+                    "7. To get the total, `SUM(OEINVD.QTYSHIPPED)` and `GROUP BY ICITEM.ITEMNO, ICITEM.[DESC]`.\n\n"
 
                     "**RECIPE 2: How to find SHIPPED ITEMS**\n"
                     "1. Start with the Shipment Detail table: `OESHID`.\n"
                     "2. JOIN `OESHID` with the Shipment Header `OESHIH` on `OESHID.SHIUNIQ = OESHIH.SHIUNIQ`.\n"
                     "3. The quantity shipped is `OESHID.QTYSHIPPED`.\n"
-                    "4. The date is `OESHIH.SHIDATE` (This is a YYYYMMDD integer).\n"
+                    "4. The date is `OESHIH.SHIDATE` (This is a YYYYMMDD decimal).\n"
                     "5. To get item names, you must also JOIN with `ICITEM` on `OESHID.ITEM = ICITEM.ITEMNO`.\n\n"
                     
                     "**UNIVERSAL RULES:**\n"
                     "1. STRICT SCHEMA: NEVER use a column name in a query unless you see it in the schema for that SPECIFIC table. Do not assume `ITEMNO` exists on any table except `ICITEM`.\n"
                     "2. NO COMPANY FILTERING: The database connection IS the company. NEVER add `WHERE company = 'saminc'`.\n"
-                    "3. DATE FILTERS: If the user asks for a vague timeframe like 'bestsellers', return ALL-TIME data and DO NOT filter by date. Only apply a date filter (e.g., `WHERE OEINVH.INVCDATE BETWEEN 20231101 AND 20231130`) if the user explicitly asks for 'last month' or a specific period.\n"
+                    "3. DATE FILTERS: If the user asks for a vague timeframe like 'bestsellers', return ALL-TIME data and DO NOT filter by date. Only apply a date filter (e.g., `WHERE OEINVH.INVDATE BETWEEN 20231101 AND 20231130`) if the user explicitly asks for 'last month' or a specific period.\n"
                     "4. OUTPUT: Return ONLY the raw SQL query. No explanations. No markdown."
                 )
             },
