@@ -227,11 +227,13 @@ def _col_score(col: str) -> int:
     u = col.upper()
     return sum(1 for kw in _PRIORITY_KEYWORDS if kw in u)
 
-def build_ultra_compact_schema(db_name: str, schema: dict, max_cols: int = 30) -> str:
-    lines = []
+def build_ultra_compact_schema(db_name: str, schema: dict, max_cols: int = 40) -> str:
+    lines =[]
     for table, cols in schema.items():
-        # REMOVE the sorted/scoring — just take columns in original order
-        top = list(cols.keys())[:max_cols]  # ← changed this line
+        # Sort columns so DATE, AMT, QTY, ID show up first and don't get cut off
+        sorted_cols = sorted(list(cols.keys()), key=_col_score, reverse=True)
+        top = sorted_cols[:max_cols]
+        
         fq = f"[{db_name}].[dbo].[{table}]"
         lines.append(f"{fq}: {' '.join(top)}")
     return "\n".join(lines)
@@ -292,15 +294,15 @@ def route_query(user_query: str) -> tuple[str | None, str, str | None]:
                     "Your task is to convert the user's natural language question into a highly optimized, valid T-SQL query.\n\n"
 
                     "STRICT RULES:\n"
-                    "1. SAGE 300 DATE FORMAT (CRITICAL): In Sage 300, date columns (like DATEBUS, DATELAST, AUDTDATE, INVCDATE) are stored as 8-digit NUMBERS in YYYYMMDD format (e.g., 20231231).\n"
-                    "   - NEVER compare these integer dates to GETDATE() or CURRENT_TIMESTAMP.\n"
-                    "   - NEVER use DATEADD() or DATEDIFF() directly on these columns. It will cause an Arithmetic Overflow.\n"
-                    "   - Instead, construct literal YYYYMMDD integers based on the base year 2023. (e.g., for 'Last Month' assuming December 2023 is current, use `BETWEEN 20231101 AND 20231130`).\n"
-                    "2. MS SQL SERVER SYNTAX ONLY: Do NOT use PostgreSQL or MySQL syntax (e.g., use TOP instead of LIMIT).\n"
-                    "3. SAGE 300 CONTEXT: Recognize standard Sage module prefixes (AP=Accounts Payable, AR=Accounts Receivable, OE=Order Entry, IC=Inventory Control, GL=General Ledger).\n"
-                    "4. SCHEMA STRICTNESS: You MUST ONLY use the tables and columns provided in the Schema string. NEVER guess or hallucinate column names.\n"
-                    "5. SAFE MATH: Always use NULLIF() when dividing to prevent 'divide by zero' errors.\n"
-                    "6. NO FORMATTING: Return ONLY the raw SQL query. Do not wrap it in ```sql...``` markdown. Do not include explanations."
+                    "1. SAGE 300 DATE FORMAT (CRITICAL): Date columns are stored as 8-digit NUMBERS in YYYYMMDD format (e.g., 20231231).\n"
+                    "   - Construct literal YYYYMMDD integers based on the base year 2023. (e.g., for 'Last Month' assuming December 2023 is current, use `BETWEEN 20231101 AND 20231130`).\n"
+                    "   - NEVER use DATEADD(), DATEDIFF(), or GETDATE() on these columns.\n"
+                    "2. NO HALLUCINATIONS: You MUST ONLY use the tables and columns provided in the Schema string.\n"
+                    "   - NEVER guess generic column names like 'TRANSDATE' or 'CREATED_AT'.\n"
+                    "   - Look for Sage 300 specific date columns like AUDTDATE, DATEBUS, INVCDATE, ORDDATE, SHIDATE in the schema.\n"
+                    "3. SAGE 300 CONTEXT: Recognize standard Sage module prefixes (AP=Accounts Payable, AR=Accounts Receivable, OE=Order Entry, IC=Inventory Control).\n"
+                    "4. SAFE MATH: Always use NULLIF() when dividing to prevent 'divide by zero' errors.\n"
+                    "5. NO FORMATTING: Return ONLY the raw SQL query. Do not wrap it in ```sql...``` markdown. Do not include explanations."
                 )
             },
             {
