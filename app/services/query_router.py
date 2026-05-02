@@ -44,7 +44,7 @@ def detect_database(user_query: str) -> str:
     for alias in sorted(DATABASE_NAME_MAP.keys(), key=len, reverse=True):
         if alias in query_lower:
             db = DATABASE_NAME_MAP[alias]
-            print(f"[detect_database] Matched '{alias}' → {db}")
+            print(f"[detect_database] Matched '{alias}' -> {db}")
             return db
 
     response = client.chat.completions.create(
@@ -108,7 +108,7 @@ def get_full_schema(db_name: str) -> dict:
         }
 
     _schema_cache[db_name] = schema
-    print(f"[Schema loaded] DB: {db_name} → {len(schema)} tables cached.")
+    print(f"[Schema loaded] DB: {db_name} -> {len(schema)} tables cached.")
     return schema
 
 
@@ -265,7 +265,7 @@ def filter_tables_by_keywords(user_query: str, schema: dict) -> dict:
             matched = {table: schema[table] for table in list(schema.keys())[:fallback_count]}
             print(f"[filter_tables] Business query fallback selected top {fallback_count} tables.")
 
-    print(f"[filter_tables] {len(schema)} → {len(matched)} tables after keyword filter.")
+    print(f"[filter_tables] {len(schema)} -> {len(matched)} tables after keyword filter.")
     return matched
 
 
@@ -368,9 +368,10 @@ def route_query(user_query: str) -> tuple[str | None, str, str | None]:
                     "**RECIPE 2: How to find SHIPPED ITEMS**"
                     "1. Start with the Shipment Detail table: `OESHID`."
                     "2. JOIN `OESHID` with the Shipment Header `OESHIH` on `OESHID.SHIUNIQ = OESHIH.SHIUNIQ`."
-                    "3. The quantity shipped is `OESHID.QTYSHIPPED`."
-                    "4. The date is `OESHIH.SHIDATE` (This is a YYYYMMDD decimal)."
-                    "5. To get item names, you must also JOIN with `ICITEM` on `OESHID.ITEM = ICITEM.ITEMNO`."
+                    "3. The shipment number is `OESHIH.SHINUMBER` (NOT `OESHID.SHINUMBER`)."
+                    "4. The quantity shipped is `OESHID.QTYSHIPPED`."
+                    "5. The date is `OESHIH.SHIDATE` (This is a YYYYMMDD decimal)."
+                    "6. To get item names, you must also JOIN with `ICITEM` on `OESHID.ITEM = ICITEM.ITEMNO`."
                     "**RECIPE 3: How to find VENDORS OWED MONEY**"
                     "1. Start with the vendor master table: `APVEN`."
                     "2. JOIN `APVEN` to vendor aging summary `APVSM` on `APVEN.VENDORID = APVSM.VENDORID`."
@@ -398,9 +399,14 @@ def route_query(user_query: str) -> tuple[str | None, str, str | None]:
     sql = sql.replace("```sql", "").replace("```", "").strip()
 
     # Correct common vendor-join alias mistakes when the schema uses VENDORID.
-    if "IDVEND" in sql.upper():
-        sql = sql.replace("IDVEND", "VENDORID")
+    if re.search(r"(?i)\bIDVEND\b", sql):
+        sql = re.sub(r"(?i)\bIDVEND\b", "VENDORID", sql)
         print("[route_query] Applied vendor alias correction: IDVEND -> VENDORID")
+
+    # Correct shipment number alias mistakes for SAGE 300 shipment tables.
+    if re.search(r"(?i)OESHID\.SHINUMBER", sql):
+        sql = re.sub(r"(?i)OESHID\.SHINUMBER", "OESHIH.SHINUMBER", sql)
+        print("[route_query] Applied shipment alias correction: OESHID.SHINUMBER -> OESHIH.SHINUMBER")
 
     print(f"[route_query] Generated SQL:\n{sql}")
 
